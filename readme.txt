@@ -4,7 +4,7 @@ Tags: images, media library, alt text, featured image, automation
 Requires at least: 6.0
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 3.7.12
+Stable tag: 3.7.13
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -95,6 +95,9 @@ No AI data is sent automatically — only when you explicitly trigger AI matchin
 The plugin stores match results and job metadata in your own database only. Update checks may contact GitHub (see External services). No post content leaves your server unless you explicitly use AI features with a configured provider.
 
 == Changelog ==
+
+= 3.7.13 =
+* Changed: only 20xx counts as a year when matching filenames, so model numbers such as 1911 or 1873 are no longer ignored ("best-1911-pistols.jpg" stays a different image from "best-pistols"). A season written as just "26-27" at the end of a name now counts as a season too.
 
 = 3.7.12 =
 * Fixed: an image used by an article in the Trash still counted as "another article's image", so new articles (e.g. this season's deer hunting series) could not get the image named after them. Trashed articles no longer hold images.

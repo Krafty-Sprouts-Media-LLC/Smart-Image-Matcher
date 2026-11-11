@@ -7,6 +7,14 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 =================================================================================
 
 
+## [3.7.13] - 11/11/2026
+
+### Changed
+
+- **Model numbers were treated as years.** `FeaturedImageService::withoutYears()` removed any 19xx or 20xx number, so `best-1911-pistols` and `winchester-1873-review` lost their model number and could match `best-pistols` or `winchester-review`. Only 20xx counts as a year now, with an optional season end (`2026-27`, `2025-2026`).
+- **Bare seasons at the end count.** A consecutive season with no four-digit year (`pheasant-hunting-season-in-pennsylvania-26-27`) is removed like `2026-27`. Only at the end of the name and only when the second number is the next year, so `gifts-for-kids-11-12` and `best-10-20-gauge-shells` keep their numbers.
+- The same rule is used by the Bulk Media Uploader duplicate check and by Telema's keyword and auto-link matching, so all three agree on what one keyword across seasons is.
+
 ## [3.7.12] - 05/11/2026
 
 ### Fixed

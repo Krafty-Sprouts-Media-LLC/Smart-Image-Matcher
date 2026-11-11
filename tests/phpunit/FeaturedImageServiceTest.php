@@ -172,4 +172,40 @@ class FeaturedImageServiceTest extends TestCase {
 		$property->setAccessible( true );
 		$property->setValue( $this->service, array_values( $slugs ) );
 	}
+
+	/**
+	 * Years and seasons are removed: 20xx with an optional season end, or a
+	 * consecutive season at the end.
+	 *
+	 * @return void
+	 */
+	public function test_without_years_removes_seasons(): void {
+		$this->assertSame( 'pheasant-hunting-season-in-arizona', FeaturedImageService::withoutYears( 'pheasant-hunting-season-in-arizona-2026-27' ) );
+		$this->assertSame( 'pheasant-hunting-season-in-arizona', FeaturedImageService::withoutYears( 'pheasant-hunting-season-in-arizona-2025-2026' ) );
+		$this->assertSame( 'pheasant-hunting-season-in-pennsylvania', FeaturedImageService::withoutYears( 'pheasant-hunting-season-in-pennsylvania-26-27' ) );
+		$this->assertSame( 'nfl-draft-prospects', FeaturedImageService::withoutYears( '2026-nfl-draft-prospects' ) );
+	}
+
+	/**
+	 * Model numbers and ordinary ranges are not years.
+	 *
+	 * @return void
+	 */
+	public function test_without_years_keeps_model_numbers_and_ranges(): void {
+		$this->assertSame( 'best-1911-pistols', FeaturedImageService::withoutYears( 'best-1911-pistols' ) );
+		$this->assertSame( 'winchester-1873-review', FeaturedImageService::withoutYears( 'winchester-1873-review' ) );
+		$this->assertSame( 'gifts-for-kids-11-12', FeaturedImageService::withoutYears( 'gifts-for-kids-11-12' ) );
+		$this->assertSame( 'best-10-20-gauge-shells', FeaturedImageService::withoutYears( 'best-10-20-gauge-shells' ) );
+		$this->assertSame( 'hunting-2026', FeaturedImageService::withoutYears( 'hunting-2026' ) );
+	}
+
+	/**
+	 * A 1911 pistol image never matches a plain pistols article.
+	 *
+	 * @return void
+	 */
+	public function test_model_number_does_not_decide_a_match(): void {
+		$score = $this->service->scoreSlugMatch( 'best-pistols', 'best-1911-pistols' );
+		$this->assertNotSame( 'exact', $score['method'] );
+	}
 }

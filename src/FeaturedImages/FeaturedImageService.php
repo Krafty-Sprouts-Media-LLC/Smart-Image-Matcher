@@ -414,18 +414,30 @@ class FeaturedImageService {
 	}
 
 	/**
-	 * A slug with year and season tokens removed ("2026", "2026-27", "2025-2026").
+	 * A slug with year and season tokens removed ("2026", "2026-27", "2025-2026",
+	 * and a consecutive season at the end such as "26-27").
 	 *
-	 * Returned unchanged when fewer than two words would be left.
+	 * Only 20xx counts as a year: 19xx numbers are usually models ("1911" pistols,
+	 * Winchester "1873") and must not decide a match. A short range only counts at
+	 * the end and when the second number is the next year, so "11-12" or "10-20"
+	 * stay. Returned unchanged when fewer than two words would be left.
 	 *
 	 * @since 3.7.9
+	 * @since 3.7.13 Only 20xx years; bare consecutive seasons at the end.
 	 * @param string $slug Normalized slug.
 	 * @return string
 	 */
 	public static function withoutYears( string $slug ): string {
-		$stripped = (string) preg_replace( '/(?<=^|-)(?:19|20)\d{2}(?:-(?:(?:19|20)\d{2}|\d{2}))?(?=-|$)/', '', $slug );
+		$stripped = (string) preg_replace( '/(?<=^|-)20\d{2}(?:-(?:20\d{2}|\d{2}))?(?=-|$)/', '', $slug );
+		$stripped = (string) preg_replace_callback(
+			'/(?<=^|-)([23]\d)-(\d{2})$/',
+			static function ( array $m ): string {
+				return ( (int) $m[2] === (int) $m[1] + 1 ) ? '' : $m[0];
+			},
+			$stripped
+		);
 		$stripped = trim( (string) preg_replace( '/-{2,}/', '-', $stripped ), '-' );
-		return count( array_filter( explode( '-', $stripped ) ) ) >= 2 ? $stripped : $slug;
+		return count( array_filter( explode( '-', $stripped ), 'strlen' ) ) >= 2 ? $stripped : $slug;
 	}
 
 	/**
