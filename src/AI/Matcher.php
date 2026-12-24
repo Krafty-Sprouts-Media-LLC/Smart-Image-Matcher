@@ -73,6 +73,10 @@ class Matcher {
 			(string) ( $heading['text'] ?? '' ),
 			(string) ( $heading['context'] ?? '' )
 		);
+		// Set by article runs only: in the editor the user picks the image.
+		if ( isset( $heading['article'] ) ) {
+			$candidates = RelevanceGuard::withoutUnfounded( $candidates, (string) ( $heading['text'] ?? '' ), (string) $heading['article'] );
+		}
 		$candidates = array_slice( $candidates, 0, self::MAX_CANDIDATES );
 
 		if ( empty( $candidates ) ) {

@@ -2218,6 +2218,7 @@
 		rejected: __( 'You rejected it for this article', 'smart-image-matcher' ),
 		other_article: __( 'Featured image of another article', 'smart-image-matcher' ),
 		not_exact: __( 'Not an exact or prefix filename match', 'smart-image-matcher' ),
+		other_name: __( 'Exact name of another article, so it waits in Review', 'smart-image-matcher' ),
 	};
 
 	async function explainFeatured() {

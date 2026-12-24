@@ -34,11 +34,12 @@ class Matcher {
 	 * Extract keywords from heading text using current linguistic settings.
 	 *
 	 * @since 3.0.0
+	 * @since 3.7.14 A list number ("12. Red Fox") is left out.
 	 * @param string $text Heading text.
 	 * @return string[]
 	 */
 	public function extractKeywords( string $text ): array {
-		return Normalizer::normalizeFromSettings( $text );
+		return Normalizer::normalizeFromSettings( Normalizer::withoutListNumber( $text ) );
 	}
 
 	/**
@@ -155,7 +156,10 @@ class Matcher {
 		$alt      = strtolower( (string) ( $image['alt'] ?? '' ) );
 		$altWords = preg_split( '/\s+/', (string) preg_replace( '/[^a-z0-9\s]/', '', $alt ), -1, PREG_SPLIT_NO_EMPTY ) ?: array();
 
-		$headingText = strtolower( implode( ' ', $keywords ) );
+		// Phrases are compared word by word: "Black Bear" is not in "black bearded dragon".
+		$inFilename = $this->hasPhrase( $keywords, $filenameWords, $enableStemming, $enableVariants );
+		$inTitle    = $this->hasPhrase( $keywords, $titleWords, $enableStemming, $enableVariants );
+		$inAlt      = $this->hasPhrase( $keywords, $altWords, $enableStemming, $enableVariants );
 
 		// Is the title meaningfully different from the filename?
 		$filenameNorm    = (string) preg_replace( '/[^a-z0-9\s]/', '', $filename );
@@ -170,8 +174,7 @@ class Matcher {
 			$fnScore = ( $fnMatches / count( $keywords ) ) * 100;
 
 			// Exact phrase → perfect score, no penalties.
-			$fileNormComp = str_replace( array( '-', '_' ), ' ', $filename );
-			if ( false !== strpos( $fileNormComp, $headingText ) ) {
+			if ( $inFilename ) {
 				$fnScore = 100;
 			} else {
 				$extra = count( $filenameWords ) - count( $keywords );
@@ -194,7 +197,7 @@ class Matcher {
 		if ( $titleMatches > 0 && ! empty( $title ) ) {
 			$titleScore = ( $titleMatches / count( $keywords ) ) * 90;
 
-			if ( false !== strpos( $title, $headingText ) ) {
+			if ( $inTitle ) {
 				$titleScore = 90;
 			}
 			if ( $titleIntentional ) {
@@ -220,7 +223,7 @@ class Matcher {
 		if ( $altMatches > 0 && ! empty( $alt ) ) {
 			$altScore = ( $altMatches / count( $keywords ) ) * 85;
 
-			if ( false !== strpos( $alt, $headingText ) ) {
+			if ( $inAlt ) {
 				$altScore = 85;
 			}
 
@@ -246,13 +249,13 @@ class Matcher {
 		// All-keyword match boosts.
 		if ( $fnMatches === count( $keywords ) ) {
 			$final = max( $final, 95 );
-			if ( false !== strpos( $filename, $headingText ) ) {
+			if ( $inFilename ) {
 				$final = 100;
 			}
 		}
 		if ( $titleMatches === count( $keywords ) ) {
 			$final = max( $final, 92 );
-			if ( false !== strpos( $title, $headingText ) ) {
+			if ( $inTitle ) {
 				$final = max( $final, 98 );
 			}
 			if ( $titleIntentional ) {
@@ -283,6 +286,24 @@ class Matcher {
 	// -------------------------------------------------------------------------
 	// Private helpers
 	// -------------------------------------------------------------------------
+
+	/**
+	 * Whether the heading's keywords stand together, in order, as whole words of a field.
+	 *
+	 * @since 3.7.14
+	 * @param string[] $headingKeywords Heading normalised keywords (may hold both spellings of a word).
+	 * @param string[] $fieldWords      Words from the image field.
+	 * @param bool     $stemming        Enable stemming.
+	 * @param bool     $variants        Enable spelling variants.
+	 * @return bool
+	 */
+	private function hasPhrase( array $headingKeywords, array $fieldWords, bool $stemming, bool $variants ): bool {
+		$oneForm = static fn( string $word ): string => Normalizer::oneForm( strtolower( $word ), $stemming, $variants );
+		$phrase  = array_unique( array_map( $oneForm, $headingKeywords ) );
+
+		return array() !== $phrase
+			&& false !== strpos( ' ' . implode( ' ', array_map( $oneForm, $fieldWords ) ) . ' ', ' ' . implode( ' ', $phrase ) . ' ' );
+	}
 
 	/**
 	 * Count how many heading keywords match any word in a field's word list.

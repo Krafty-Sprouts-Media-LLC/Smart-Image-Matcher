@@ -701,12 +701,17 @@ class BulkController extends Controller {
 			return '';
 		}
 
-		$explain = ( new FeaturedImageService( new SlugMapBuilder() ) )->explainSlugMatch(
+		$service = new FeaturedImageService( new SlugMapBuilder() );
+		$explain = $service->explainSlugMatch(
 			(string) $post->post_name,
 			strtolower( $file ) // explainSlugMatch() normalises separators itself.
 		);
 
 		if ( $explain['auto'] ) {
+			$image_id = (int) ( $row['image_id'] ?? 0 );
+			if ( $image_id > 0 && $service->hasAnothersExactName( $image_id, (int) $post->ID ) ) {
+				return __( 'Filename is the exact name of another article.', 'smart-image-matcher' );
+			}
 			return __( 'Filename matches the post slug.', 'smart-image-matcher' );
 		}
 

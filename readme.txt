@@ -4,7 +4,7 @@ Tags: images, media library, alt text, featured image, automation
 Requires at least: 6.0
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 3.7.13
+Stable tag: 3.7.14
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -95,6 +95,14 @@ No AI data is sent automatically — only when you explicitly trigger AI matchin
 The plugin stores match results and job metadata in your own database only. Update checks may contact GitHub (see External services). No post content leaves your server unless you explicitly use AI features with a configured provider.
 
 == Changelog ==
+
+= 3.7.14 =
+* Fixed: numbers in filenames tell articles apart. "smith-wesson-model-29.jpg" is no longer set on the article about model 10, nor "gifts-for-kids-11-12.jpg" on ages 8-10. Copies such as "photo-2.jpg" still match.
+* Fixed: a one-word heading such as "Diet" or "Laws" no longer inserts any image with that word. It inserts an image of nothing else, or of the article's own topic; others wait in Review.
+* Fixed: "Black Bear" no longer matches "black-bearded-dragon.jpg". Phrases are compared as whole words.
+* Fixed: irregular plurals (wolves, geese, doves, mice, leaves) find the image named in the singular. The image index is rebuilt in the background after updating.
+* Fixed: numbered headings from 10 on ("12. Red Fox") match like the others.
+* Fixed: an image with the exact name of one article is no longer set automatically on another article whose slug only starts with it. It waits in Review.
 
 = 3.7.13 =
 * Changed: only 20xx counts as a year when matching filenames, so model numbers such as 1911 or 1873 are no longer ignored ("best-1911-pistols.jpg" stays a different image from "best-pistols"). A season written as just "26-27" at the end of a name now counts as a season too.

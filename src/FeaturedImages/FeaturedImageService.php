@@ -332,6 +332,17 @@ class FeaturedImageService {
 			return $match;
 		}
 
+		if ( $this->hasAnothersExactName( (int) $match['attachment_id'], $postId ) ) {
+			return array(
+				'assigned'      => false,
+				'matched'       => false,
+				'attachment_id' => null,
+				'reason'        => __( 'This image is named exactly for another article; review manually.', 'smart-image-matcher' ),
+				'candidates'    => $match['candidates'] ?? array(),
+				'held'          => true,
+			);
+		}
+
 		$this->assignFeaturedImage( $postId, (int) $match['attachment_id'] );
 
 		$match['assigned'] = true;
@@ -401,7 +412,7 @@ class FeaturedImageService {
 	 * @return bool
 	 */
 	public function isExcludedImageSlug( string $imageSlug ): bool {
-		$normalized = $this->normalizeImageMatchSlug( $imageSlug );
+		$normalized = ( new Sanitizer() )->peelWpMediaCopySuffix( $this->normalizeImageSlug( $imageSlug ) );
 		if ( '' === $normalized ) {
 			return false;
 		}
@@ -450,7 +461,7 @@ class FeaturedImageService {
 	 */
 	public function scoreSlugMatch( string $postSlug, string $imageSlug ): array {
 		$postSlug  = $this->normalizeSlug( $postSlug );
-		$imageSlug = $this->normalizeImageMatchSlug( $imageSlug );
+		$imageSlug = $this->normalizeImageSlug( $imageSlug );
 
 		if ( '' === $postSlug || '' === $imageSlug ) {
 			return array( 'score' => 0, 'method' => 'empty', 'shared_terms' => 0 );
@@ -462,10 +473,18 @@ class FeaturedImageService {
 
 		// Years and seasons never decide a match: "deer-hunting-season-in-kentucky-2026-27"
 		// is the same article as "...-2025-26" and as "deer-hunting-season-in-kentucky".
-		$postSlug  = self::withoutYears( $postSlug );
-		$imageSlug = self::withoutYears( $imageSlug );
+		$imageEndsInNumber = 1 === preg_match( '/-\d+$/', $imageSlug );
+		$postSlug          = self::withoutYears( $postSlug );
+		$imageSlug         = self::withoutYears( $imageSlug );
 		if ( $postSlug === $imageSlug ) {
 			return array( 'score' => 100, 'method' => 'exact', 'shared_terms' => count( $this->slugTerms( $imageSlug ) ) );
+		}
+
+		// A second copy ("photo-2") is the same image, but only for the article with its exact
+		// name: "red-fox-2" is no prefix of "red-fox-den-facts". An article that ends in a
+		// number may differ from its neighbours only by it ("model-1", "model-2").
+		if ( 1 !== preg_match( '/-\d+$/', $postSlug ) && self::withoutYears( ( new Sanitizer() )->withoutCopyNumber( $imageSlug ) ) === $postSlug ) {
+			return array( 'score' => 100, 'method' => 'exact', 'shared_terms' => count( $this->slugTerms( $postSlug ) ) );
 		}
 
 		$postTerms  = $this->slugTerms( $postSlug );
@@ -485,6 +504,18 @@ class FeaturedImageService {
 
 		if ( $sharedCount < $minimumTerms ) {
 			return array( 'score' => 0, 'method' => 'too_few_terms', 'shared_terms' => $sharedCount );
+		}
+
+		// Numbers tell articles apart: "kids-8" is not the start of "kids-8-10", and
+		// "model-29" is not just more words for "model".
+		$numbersDiffer = ( $imageEndsInNumber && 1 === preg_match( '/^' . preg_quote( $imageSlug, '/' ) . '-\d/', $postSlug ) )
+			|| 1 === preg_match( '/^' . preg_quote( $postSlug, '/' ) . '-\d/', $imageSlug );
+		if ( $numbersDiffer ) {
+			return array(
+				'score'        => 88,
+				'method'       => 'held_terms',
+				'shared_terms' => $sharedCount,
+			);
 		}
 
 		if ( 0 === strpos( $postSlug, $imageSlug . '-' ) ) {
@@ -716,6 +747,8 @@ class FeaturedImageService {
 			}
 			if ( ! $this->isAutoAssignSafePair( $slug, $row['name'] ) ) {
 				$stops[] = 'not_exact';
+			} elseif ( $this->hasAnothersExactName( $row['id'], $post_id ) ) {
+				$stops[] = 'other_name';
 			}
 			$scored[ $i ] = array_merge(
 				$row,
@@ -865,11 +898,7 @@ class FeaturedImageService {
 
 		$owners = array();
 
-		// The same article in another year ("...-2025-26" for "...-2026-27") is one series, not another article.
-		$series      = self::withoutYears( $this->normalizeSlug( (string) get_post_field( 'post_name', $post_id ) ) );
-		$same_series = function ( string $slug ) use ( $series ): bool {
-			return '' !== $series && self::withoutYears( $this->normalizeSlug( $slug ) ) === $series;
-		};
+		$post_slug = (string) get_post_field( 'post_name', $post_id );
 
 		// 1) Another article's featured image (site-wide placeholders do not count).
 		if ( ! self::isKnownPlaceholderFeaturedAttachment( $attachment_id, $post_id ) ) {
@@ -887,7 +916,7 @@ class FeaturedImageService {
 				)
 			);
 			foreach ( (array) $featured_of as $owner ) {
-				if ( ! $same_series( (string) get_post_field( 'post_name', (int) $owner ) ) ) {
+				if ( ! $this->isSameSeries( $post_slug, (string) get_post_field( 'post_name', (int) $owner ) ) ) {
 					$owners[ (int) $owner ] = (int) $owner;
 				}
 			}
@@ -897,7 +926,7 @@ class FeaturedImageService {
 		if ( ! $featured_only && count( $owners ) < 3 ) {
 			foreach ( array_keys( $this->slugMap->get(), $attachment_id, false ) as $image_slug ) {
 				foreach ( $this->postsMatchingImageSlug( (string) $image_slug ) as $owner => $owner_slug ) {
-					if ( $owner !== $post_id && ! isset( $owners[ $owner ] ) && ! $same_series( $owner_slug ) && $this->isAutoAssignSafePair( $owner_slug, (string) $image_slug ) ) {
+					if ( $owner !== $post_id && ! isset( $owners[ $owner ] ) && ! $this->isSameSeries( $post_slug, $owner_slug ) && $this->isAutoAssignSafePair( $owner_slug, (string) $image_slug ) ) {
 						$owners[ $owner ] = $owner;
 					}
 				}
@@ -912,6 +941,60 @@ class FeaturedImageService {
 	}
 
 	/**
+	 * Whether an image has another live article's exact name, and not this one's.
+	 *
+	 * "red-fox.jpg" is a prefix match for "red-fox-den-facts", but while there is an
+	 * article "red-fox" it is never assigned to the other by itself.
+	 *
+	 * @since 3.7.14
+	 * @param int $attachment_id Attachment ID.
+	 * @param int $post_id       The article being filled.
+	 * @return bool
+	 */
+	public function hasAnothersExactName( int $attachment_id, int $post_id ): bool {
+		$post_slug = (string) get_post_field( 'post_name', $post_id );
+		$names     = array_map( 'strval', array_keys( $this->slugMap->get(), $attachment_id, false ) );
+
+		foreach ( $names as $name ) {
+			if ( 'exact' === $this->scoreSlugMatch( $post_slug, $name )['method'] ) {
+				return false;
+			}
+		}
+		foreach ( $names as $name ) {
+			foreach ( $this->postsMatchingImageSlug( $name ) as $other => $other_slug ) {
+				if ( $other !== $post_id && 'exact' === $this->scoreSlugMatch( $other_slug, $name )['method'] && ! $this->isSameSeries( $post_slug, $other_slug ) ) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Whether two slugs are the same article in different years ("...-2025-26" and "...-2026-27").
+	 *
+	 * @param string $slug  Post slug.
+	 * @param string $other Other post slug.
+	 * @return bool
+	 */
+	private function isSameSeries( string $slug, string $other ): bool {
+		$series = self::withoutYears( $this->normalizeSlug( $slug ) );
+		return '' !== $series && self::withoutYears( $this->normalizeSlug( $other ) ) === $series;
+	}
+
+	/**
+	 * The names a post may have to match an image: as it is, without a copy number, without years.
+	 *
+	 * @param string $image_slug Attachment slug or filename.
+	 * @return string[]
+	 */
+	private function imageSlugBases( string $image_slug ): array {
+		$slug = $this->normalizeImageSlug( $image_slug );
+		$copy = ( new Sanitizer() )->withoutCopyNumber( $slug );
+		return array_values( array_unique( array_filter( array( $slug, self::withoutYears( $slug ), $copy, self::withoutYears( $copy ) ), static fn( string $base ): bool => '' !== $base ) ) );
+	}
+
+	/**
 	 * Posts whose slug equals the image slug, starts with it, or is a leading part of it.
 	 *
 	 * @param string $image_slug Attachment slug.
@@ -920,18 +1003,20 @@ class FeaturedImageService {
 	private function postsMatchingImageSlug( string $image_slug ): array {
 		global $wpdb;
 
-		$slug = $this->normalizeImageMatchSlug( $image_slug );
-		if ( '' === $slug ) {
+		$bases = $this->imageSlugBases( $image_slug );
+		if ( empty( $bases ) ) {
 			return array();
 		}
 
 		// "a-b-c-d" also matches posts "a-b-c" (image name = post slug + extra words), min 3 words.
-		$parts   = explode( '-', $slug );
+		$parts   = explode( '-', $bases[0] );
 		$leading = array();
 		for ( $n = count( $parts ) - 1; $n >= 3; $n-- ) {
 			$leading[] = implode( '-', array_slice( $parts, 0, $n ) );
 		}
-		$names = array_merge( array( $slug ), $leading );
+		$names = array_values( array_unique( array_merge( $bases, $leading ) ) );
+		$likes = array_map( static fn( string $base ): string => $wpdb->esc_like( $base ) . '-%', $bases );
+		$like  = implode( ' OR ', array_fill( 0, count( $likes ), 'post_name LIKE %s' ) );
 		$in    = implode( ',', array_fill( 0, count( $names ), '%s' ) );
 		$types = $this->getSupportedPostTypes();
 		$tin   = implode( ',', array_fill( 0, count( $types ), '%s' ) );
@@ -942,9 +1027,10 @@ class FeaturedImageService {
 				"SELECT ID, post_name FROM {$wpdb->posts}
 				 WHERE post_type IN ({$tin})
 				   AND post_status IN ('publish','draft','pending','future','private')
-				   AND ( post_name IN ({$in}) OR post_name LIKE %s )
-				 LIMIT 20",
-				array_merge( $types, $names, array( $wpdb->esc_like( $slug ) . '-%' ) )
+				   AND ( post_name IN ({$in}) OR {$like} )
+				 ORDER BY CHAR_LENGTH(post_name) ASC
+				 LIMIT 50",
+				array_merge( $types, $names, $likes )
 			),
 			ARRAY_A
 		);
@@ -1183,7 +1269,7 @@ class FeaturedImageService {
 
 		$slugs = array();
 		foreach ( $parts as $part ) {
-			$slug = $this->normalizeImageMatchSlug( (string) $part );
+			$slug = ( new Sanitizer() )->peelWpMediaCopySuffix( $this->normalizeImageSlug( (string) $part ) );
 			if ( '' === $slug ) {
 				continue;
 			}
@@ -1195,13 +1281,25 @@ class FeaturedImageService {
 	}
 
 	/**
-	 * Normalize a slug-like string.
+	 * Normalize a post slug. Every number stays: "6x6" is part of the name.
 	 *
 	 * @since 3.0.0
+	 * @since 3.7.14 No longer takes sizes off a post slug.
 	 * @param string $slug Raw slug.
 	 * @return string
 	 */
 	private function normalizeSlug( string $slug ): string {
+		return trim( (string) preg_replace( '/[^a-z0-9]+/', '-', strtolower( $slug ) ), '-' );
+	}
+
+	/**
+	 * Normalize an attachment slug or filename (extension and size taken off, numbers kept).
+	 *
+	 * @since 3.7.14
+	 * @param string $slug Raw image slug or filename.
+	 * @return string
+	 */
+	private function normalizeImageSlug( string $slug ): string {
 		return ( new Sanitizer() )->normalizeImageSlug( $slug );
 	}
 
@@ -1213,7 +1311,7 @@ class FeaturedImageService {
 	 * @return string
 	 */
 	private function normalizeImageMatchSlug( string $slug ): string {
-		return ( new Sanitizer() )->peelWpMediaCopySuffix( $this->normalizeSlug( $slug ) );
+		return ( new Sanitizer() )->withoutCopyNumber( $this->normalizeImageSlug( $slug ) );
 	}
 
 	/**
@@ -1258,29 +1356,29 @@ class FeaturedImageService {
 	private function getCandidatePostIdsForImageSlug( string $imageSlug, array $allowedTypes ): array {
 		global $wpdb;
 
-		$imageSlug = $this->normalizeImageMatchSlug( $imageSlug );
-		if ( '' === $imageSlug || empty( $allowedTypes ) ) {
+		$bases = $this->imageSlugBases( $imageSlug );
+		if ( empty( $bases ) || empty( $allowedTypes ) ) {
 			return array();
 		}
 
 		$typePlaceholders = implode( ', ', array_fill( 0, count( $allowedTypes ), '%s' ) );
 		$queryStatuses    = PostStatuses::sanitizeList( array( 'publish', 'draft', 'pending', 'future', 'private' ) );
 		$statusPlaceholders = implode( ', ', array_fill( 0, count( $queryStatuses ), '%s' ) );
-		$args             = array_merge(
-			$allowedTypes,
-			$queryStatuses,
-			array(
-				$imageSlug,
-				$wpdb->esc_like( $imageSlug ) . '-%',
-			)
-		);
+		$slugWhere        = array();
+		$slugArgs         = array();
+		foreach ( $bases as $base ) {
+			$slugWhere[] = 'post_name = %s OR post_name LIKE %s';
+			array_push( $slugArgs, $base, $wpdb->esc_like( $base ) . '-%' );
+		}
+		$slugWhere = implode( ' OR ', $slugWhere );
+		$args      = array_merge( $allowedTypes, $queryStatuses, $slugArgs );
 
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter
 		$query = "SELECT ID
 				 FROM {$wpdb->posts}
 				 WHERE post_type IN ({$typePlaceholders})
 				   AND post_status IN ({$statusPlaceholders})
-				   AND (post_name = %s OR post_name LIKE %s)
+				   AND ({$slugWhere})
 				 ORDER BY ID DESC
 				 LIMIT 50";
 

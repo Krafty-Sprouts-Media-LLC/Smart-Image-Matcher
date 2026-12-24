@@ -7,6 +7,17 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 =================================================================================
 
 
+## [3.7.14] - 24/12/2026
+
+### Fixed
+
+- **Numbers in filenames were dropped (issue 8).** `scoreSlugMatch()` took any trailing number and any `NxN` off both names, so `smith-wesson-model-29.jpg` matched "model 10" and `how-to-score-an-elk-5x5.jpg` matched "6x6". Only a single copy digit (`photo-2`, `photo-scaled-1`) comes off now, and only for an exact match; sizes come off filenames only, from three digits up; names that differ in a number are held. The blocked-images list still blocks every copy.
+- **One-word headings inserted anything (issue 9).** "Diet" in an article about red foxes scored 100 for `grizzly-bear-diet.jpg`. `RelevanceGuard::isCertain()` now allows an insert under a heading with fewer than two topic words only when the image is about nothing else or shares the article's own topic; otherwise it goes to Review. Headings with no topic at all ("Texas", "Laws") drop such images. Applies to AI picks too.
+- **Phrases matched inside longer words (issue 10).** "Black Bear" was found in `black-bearded-dragon.jpg`. Filename, title and alt phrases are compared word by word.
+- **Irregular plurals (issue 11).** `stemWord()` returned wolves, geese and mice unchanged and made doves "dof". They now become their singular. Schema version 10 rebuilds the image index in the background.
+- **List headings from 10 on (issue 12).** The number in "12. Red Fox" counted as a word to match. It is left out of matching; heading hashes do not change. "22 Long Rifle" keeps its number.
+- **An article could take the image named for another (issue 13).** `red-fox-den-facts` took `red-fox.jpg` when it ran before `red-fox`. `FeaturedImageService::hasAnothersExactName()` now holds it for Review in runs, on upload and in scheduled matching. The featured image checker shows the reason.
+
 ## [3.7.13] - 11/11/2026
 
 ### Changed

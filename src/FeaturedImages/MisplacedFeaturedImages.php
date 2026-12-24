@@ -78,7 +78,7 @@ class MisplacedFeaturedImages {
 
 		$safe = array();
 		foreach ( $in_body as $image_id ) {
-			if ( $this->featured->isAutoAssignSafeAttachment( $post_id, (int) $image_id ) ) {
+			if ( $this->featured->isAutoAssignSafeAttachment( $post_id, (int) $image_id ) && ! $this->featured->hasAnothersExactName( (int) $image_id, $post_id ) ) {
 				$safe[] = (int) $image_id;
 			}
 		}

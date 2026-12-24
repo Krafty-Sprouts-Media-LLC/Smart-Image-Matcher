@@ -21,6 +21,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+use SmartImageMatcher\Settings\Sanitizer;
+
 /**
  * Class RelevanceGuard
  *
@@ -73,7 +75,88 @@ class RelevanceGuard {
 				(string) ( $image['alt'] ?? '' ),
 			)
 		);
-		return array_values( array_unique( array_intersect( self::topicTerms( $heading_text, $places ), self::topicTerms( $image_text, $places ) ) ) );
+		return array_values( array_unique( array_intersect( self::headingTopic( $heading_text, $places ), self::topicTerms( $image_text, $places ) ) ) );
+	}
+
+	/**
+	 * Whether a heading says enough for its words alone to decide.
+	 *
+	 * "Diet", "Laws" and "Texas" stand in articles about anything, so a full score
+	 * proves little. An image fits such a heading when it is about nothing else
+	 * (raccoon.jpg under "Raccoon"), or when it shares the article's own topic
+	 * (red-fox-diet.jpg under "Diet" in an article about red foxes).
+	 *
+	 * @since 3.7.14
+	 * @param string               $heading_text Heading text.
+	 * @param string               $article_text Article title and slug.
+	 * @param array<string, mixed> $image        Row with filename / title / alt.
+	 * @return bool
+	 */
+	public static function isCertain( string $heading_text, string $article_text, array $image ): bool {
+		$places = self::placeTerms();
+		$topic  = array_unique( self::headingTopic( $heading_text, $places ) );
+		if ( count( $topic ) > 1 ) {
+			return true;
+		}
+
+		$terms     = Normalizer::indexTerms( Normalizer::withoutListNumber( $heading_text ) );
+		$texts     = array(
+			( new Sanitizer() )->normalizeImageSlug( (string) ( $image['filename'] ?? '' ) ),
+			(string) ( $image['title'] ?? '' ),
+			(string) ( $image['alt'] ?? '' ),
+		);
+		foreach ( $texts as $text ) {
+			$found = Normalizer::indexTerms( $text );
+			if ( $found && ! array_diff( $terms, $found ) && ! array_diff( self::topicTerms( $text, $places ), $topic ) ) {
+				return true;
+			}
+		}
+
+		$article_topic = array_diff( self::topicTerms( $article_text, $places ), $topic );
+		return (bool) array_intersect( $article_topic, self::topicTerms( implode( ' ', $texts ), $places ) );
+	}
+
+	/**
+	 * Whether a heading is only places and generic legal words ("Texas", "State Laws").
+	 *
+	 * @since 3.7.14
+	 * @param string $heading_text Heading text.
+	 * @return bool
+	 */
+	public static function hasNoTopic( string $heading_text ): bool {
+		return array() === self::headingTopic( $heading_text, self::placeTerms() );
+	}
+
+	/**
+	 * Drop images a heading without a topic of its own cannot vouch for.
+	 *
+	 * @since 3.7.14
+	 * @param array<int, array<string, mixed>> $candidates   Image rows.
+	 * @param string                           $heading_text Heading text.
+	 * @param string                           $article_text Article title and slug.
+	 * @return array<int, array<string, mixed>>
+	 */
+	public static function withoutUnfounded( array $candidates, string $heading_text, string $article_text ): array {
+		if ( ! self::hasNoTopic( $heading_text ) ) {
+			return $candidates;
+		}
+		return array_values(
+			array_filter(
+				$candidates,
+				static fn( array $image ): bool => self::isCertain( $heading_text, $article_text, $image )
+			)
+		);
+	}
+
+	/**
+	 * Topic words of a heading, without its list number.
+	 *
+	 * @param string   $heading_text Heading text.
+	 * @param string[] $places       Place names.
+	 * @return string[]
+	 */
+	private static function headingTopic( string $heading_text, array $places ): array {
+		return self::topicTerms( Normalizer::withoutListNumber( $heading_text ), $places );
 	}
 
 	/**
@@ -170,7 +253,7 @@ class RelevanceGuard {
 			return self::PLACE_CONFLICT;
 		}
 
-		$heading_topic = self::topicTerms( $heading_text, $places );
+		$heading_topic = self::headingTopic( $heading_text, $places );
 		if ( empty( $heading_topic ) ) {
 			return '';
 		}

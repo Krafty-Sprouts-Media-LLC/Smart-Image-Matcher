@@ -94,6 +94,9 @@ class Normalizer {
 		'fish'    => 'fish',
 		'species' => 'species',
 		'series'  => 'series',
+		'hoof'    => 'hooves',
+		'elf'     => 'elves',
+		'scarf'   => 'scarves',
 	);
 
 	/**
@@ -220,10 +223,7 @@ class Normalizer {
 	 * @return string
 	 */
 	public static function stemWord( string $word ): string {
-		// Irregular plurals — keep base form for matching.
-		if ( in_array( $word, self::$irregularPlurals, true ) ) {
-			return $word;
-		}
+		// Irregular plurals first: wolves → wolf, geese → goose (deer and species stay).
 		$singular = array_search( $word, self::$irregularPlurals, true );
 		if ( false !== $singular ) {
 			return (string) $singular;
@@ -234,21 +234,53 @@ class Normalizer {
 			return $m[1] . 'y';
 		}
 
-		// -es after ss/x/z/ch/sh (boxes → box, churches → church).
-		if ( preg_match( '/(.+)(ss|x|z|ch|sh)es$/', $word, $m ) ) {
+		// -es after ss/x/zz/ch/sh (boxes → box, churches → church; sizes → size below).
+		if ( preg_match( '/(.+)(ss|x|zz|ch|sh)es$/', $word, $m ) ) {
 			return $m[1] . $m[2];
 		}
 
-		// -ves → -f (wolves → wolf, knives → knife).
-		if ( preg_match( '/(.{2,})ves$/', $word, $m ) ) {
-			return $m[1] . 'f';
-		}
-
-		// Simple plural -s (not -ss, -us, -is).
+		// Simple plural -s (not -ss, -us, -is). Also doves → dove: "-ves" words that
+		// end in "-f" are all in the irregular list.
 		if ( preg_match( '/(.{3,})s$/', $word, $m ) && ! preg_match( '/(ss|us|is)$/', $word ) ) {
 			return $m[1];
 		}
 
+		return $word;
+	}
+
+	/**
+	 * A heading without its list number: "12. Red Fox" and "#12) Red Fox" → "Red Fox".
+	 *
+	 * Only for matching; the heading's hash keeps the number. A number without that
+	 * punctuation is part of the name ("22 Long Rifle").
+	 *
+	 * @since 3.7.14
+	 * @param string $heading Heading text.
+	 * @return string
+	 */
+	public static function withoutListNumber( string $heading ): string {
+		return (string) preg_replace( '/^\s*#?\d{1,3}[.):]\s+/', '', $heading );
+	}
+
+	/**
+	 * One form of a word, so two texts can be compared word by word.
+	 *
+	 * @since 3.7.14
+	 * @param string $word                   Lowercase word.
+	 * @param bool   $enableStemming         Singular form.
+	 * @param bool   $enableSpellingVariants American spelling.
+	 * @return string
+	 */
+	public static function oneForm( string $word, bool $enableStemming = true, bool $enableSpellingVariants = true ): string {
+		if ( $enableStemming ) {
+			$word = self::stemWord( $word );
+		}
+		if ( $enableSpellingVariants ) {
+			$us = array_search( $word, self::$spellingVariants, true );
+			if ( false !== $us ) {
+				$word = (string) $us;
+			}
+		}
 		return $word;
 	}
 

@@ -205,6 +205,11 @@ if ( file_exists( $tests_dir . '/includes/functions.php' ) ) {
 			}
 			return null;
 		}
+		function get_post_field( $field, $post = null ) {
+			$post = get_post( $post );
+			return $post ? ( $post->$field ?? '' ) : '';
+		}
+		function get_post_types() { return array( 'post' => 'post', 'page' => 'page', 'attachment' => 'attachment' ); }
 		function has_post_thumbnail( $post = null ) {
 			if ( isset( $GLOBALS['sim_test_has_post_thumbnail'] ) && is_callable( $GLOBALS['sim_test_has_post_thumbnail'] ) ) {
 				return (bool) $GLOBALS['sim_test_has_post_thumbnail']( $post );

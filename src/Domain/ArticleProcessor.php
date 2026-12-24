@@ -272,6 +272,11 @@ class ArticleProcessor {
 			$action = MatchDecision::REVIEW;
 		}
 
+		// "red-fox.jpg" waits for a person while there is an article "red-fox", whichever runs first.
+		if ( MatchDecision::INSERT === $action && $this->featured->hasAnothersExactName( $image, (int) $post->ID ) ) {
+			$action = MatchDecision::REVIEW;
+		}
+
 		$this->applyOutcome(
 			$post,
 			$action,
@@ -352,6 +357,7 @@ class ArticleProcessor {
 			}
 
 			$heading['context'] = (string) $post->post_title;
+			$heading['article'] = $post->post_title . ' ' . $post->post_name; // What the article is about.
 
 			// Remembered Reject: images rejected for this heading are excluded like used ones.
 			$exclude = $used_ids;
@@ -385,6 +391,12 @@ class ArticleProcessor {
 			// A model score alone never auto-inserts: the filename/title/alt
 			// must carry most of the heading's keywords too.
 			if ( MatchDecision::INSERT === $action && $use_ai && $this->keywordScore( $heading, $image ) < $review_min ) {
+				$action = MatchDecision::REVIEW;
+			}
+
+			// "Diet" matches any animal's diet: a one-word heading inserts only an image of
+			// nothing else, or of the article's own topic.
+			if ( MatchDecision::INSERT === $action && $image > 0 && ! $this->isCertainFor( $heading, $image, $best ) ) {
 				$action = MatchDecision::REVIEW;
 			}
 
@@ -539,7 +551,7 @@ class ArticleProcessor {
 	 *
 	 * @param array<string, mixed> $heading     Heading descriptor.
 	 * @param array<int, int>      $exclude_ids Attachment IDs already used in this article.
-	 * @return array{score:int,image_id:int}
+	 * @return array{score:int,image_id:int,certain?:bool}
 	 */
 	private function bestHeadingMatch( array $heading, array $exclude_ids = array() ): array {
 		$skip = array();
@@ -560,8 +572,11 @@ class ArticleProcessor {
 			(string) ( $heading['text'] ?? '' ),
 			(string) ( $heading['context'] ?? '' )
 		);
+		$candidates = RelevanceGuard::withoutUnfounded( $candidates, (string) ( $heading['text'] ?? '' ), (string) ( $heading['article'] ?? '' ) );
+		$auto       = (int) Settings::get( 'auto_insert_threshold' );
 		$best_score = 0;
 		$best_id    = 0;
+		$best_sure  = false;
 
 		foreach ( $candidates as $image ) {
 			$id = (int) ( $image['id'] ?? 0 );
@@ -569,15 +584,38 @@ class ArticleProcessor {
 				continue;
 			}
 			$score = $this->matcher->calculateScore( $terms, $image );
-			if ( $score > $best_score ) {
+			$sure  = $score >= $auto && RelevanceGuard::isCertain( (string) ( $heading['text'] ?? '' ), (string) ( $heading['article'] ?? '' ), $image );
+			// An image that may be inserted beats a higher score that may not.
+			if ( ( $sure && ! $best_sure ) || ( $sure === $best_sure && $score > $best_score ) ) {
 				$best_score = $score;
 				$best_id    = $id;
+				$best_sure  = $sure;
 			}
 		}
 
 		return array(
 			'score'    => $best_score,
 			'image_id' => $best_id,
+			'certain'  => $best_sure,
+		);
+	}
+
+	/**
+	 * Whether the heading's words are enough to insert this image (RelevanceGuard::isCertain()).
+	 *
+	 * @param array<string, mixed> $heading  Heading descriptor.
+	 * @param int                  $image_id Attachment ID.
+	 * @param array<string, mixed> $best     Result of bestHeadingMatch(); an AI pick has no 'certain'.
+	 * @return bool
+	 */
+	private function isCertainFor( array $heading, int $image_id, array $best ): bool {
+		if ( isset( $best['certain'] ) ) {
+			return (bool) $best['certain'];
+		}
+		return RelevanceGuard::isCertain(
+			(string) ( $heading['text'] ?? '' ),
+			(string) ( $heading['article'] ?? '' ),
+			(array) $this->images->metadataFor( $image_id )
 		);
 	}
 

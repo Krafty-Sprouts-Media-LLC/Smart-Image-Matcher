@@ -412,7 +412,7 @@ class MissingImagesController extends Controller {
 		$exclude[] = $featured;
 
 		$candidates = RelevanceGuard::filter(
-			( new ImageRepository() )->findCandidates( Normalizer::normalizeFromSettings( (string) $head['text'] ), 30 ),
+			( new ImageRepository() )->findCandidates( Normalizer::normalizeFromSettings( Normalizer::withoutListNumber( (string) $head['text'] ) ), 30 ),
 			(string) $head['text'],
 			(string) $post->post_title
 		);

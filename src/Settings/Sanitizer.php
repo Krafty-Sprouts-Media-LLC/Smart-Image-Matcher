@@ -210,7 +210,10 @@ class Sanitizer {
 	}
 
 	/**
-	 * Normalize a filename or slug the same way FIAA compares attachment slugs.
+	 * Normalize an image filename or slug the same way FIAA compares attachment slugs.
+	 *
+	 * Takes off the extension and picture sizes ("-300x200"). A size has three digits
+	 * or more: "10x42" is a pair of binoculars and "6x6" an elk. Not for post slugs.
 	 *
 	 * @since 3.0.9
 	 * @param string $slug Raw filename or slug.
@@ -236,7 +239,7 @@ class Sanitizer {
 		$slug = (string) preg_replace( '/\.[a-z0-9]{2,5}$/', '', $slug );
 		do {
 			$prev = $slug;
-			$slug = (string) preg_replace( '/-(?:scaled|\d+x\d+)$/', '', $slug );
+			$slug = (string) preg_replace( '/-(?:scaled|\d{3,}x\d{2,})$/', '', $slug );
 		} while ( $slug !== $prev && '' !== $slug );
 		$slug = (string) preg_replace( '/[^a-z0-9]+/', '-', $slug );
 		return trim( $slug, '-' );
@@ -388,6 +391,21 @@ class Sanitizer {
 		} while ( $slug !== $prev && '' !== $slug );
 
 		return $slug;
+	}
+
+	/**
+	 * A normalized image slug without the number a second copy gets ("photo-2", "photo-scaled-1").
+	 *
+	 * One digit only: "model-29" and "kids-11-12" are names. Unlike
+	 * peelWpMediaCopySuffix(), which the blocked list keeps using so that every
+	 * copy of a blocked file stays blocked.
+	 *
+	 * @since 3.7.14
+	 * @param string $slug Slug from normalizeImageSlug().
+	 * @return string
+	 */
+	public function withoutCopyNumber( string $slug ): string {
+		return (string) preg_replace( '/(?:-(?:scaled|\d{3,}x\d{2,}))+$/', '', (string) preg_replace( '/-[1-9]$/', '', $slug ) );
 	}
 
 	/**

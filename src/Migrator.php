@@ -33,7 +33,7 @@ class Migrator {
 	 *
 	 * Bump this constant whenever a new migration is added.
 	 */
-	const SCHEMA_VERSION = 9;
+	const SCHEMA_VERSION = 10;
 
 	/**
 	 * Action Scheduler hook names used by prior versions of this plugin
@@ -101,6 +101,11 @@ class Migrator {
 		// Migration 9: re-check Review once more, now also rejecting other articles' images.
 		if ( $installed < 9 && $installed >= 6 ) {
 			$this->migration6RecheckPendingRows();
+		}
+
+		// Migration 10: irregular plurals changed their stems (wolves, geese, doves), so rebuild the index.
+		if ( $installed < 10 && $installed >= 5 ) {
+			$this->migration5ReindexStemmedTerms();
 		}
 
 		// Always ensure the inverted index table exists, even on sites that
